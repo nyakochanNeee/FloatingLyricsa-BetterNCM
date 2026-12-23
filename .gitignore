@@ -4,6 +4,7 @@ plugin/node_modules/
 # .NET build artifacts
 app/bin/
 app/obj/
+release/
 
 # Local temp
 *.log

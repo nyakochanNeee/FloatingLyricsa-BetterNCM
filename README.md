@@ -16,7 +16,7 @@
 
 ## 直接安装
 
-从仓库的 [`release/floating_lyrics.plugin`](release/floating_lyrics.plugin) 下载单文件插件，放入 BetterNCM 的 `plugins` 目录（通常为 `C:\betterncm\plugins`），重启网易云音乐即可。
+从仓库右侧的 [**Releases**](https://github.com/nyakochanNeee/FloatingLyricsa-BetterNCM/releases) 页面下载 `floating_lyrics.plugin`，放入 BetterNCM 的 `plugins` 目录（通常为 `C:\betterncm\plugins`），重启网易云音乐即可。
 
 ## 开发者构建
 
