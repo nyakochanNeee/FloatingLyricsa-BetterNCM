@@ -262,3 +262,43 @@ public static class IntroEffects
         return All[0].Id;
     }
 }
+
+public static class KaraokeStyles
+{
+    public const string Bounce = "bounce";
+    public const string Wave = "wave";
+    public const string Sweep = "sweep";
+    public const string Float = "float";
+    public const string Pulse = "pulse";
+    public const string None = "none";
+
+    public static readonly IReadOnlyList<(string Id, string DisplayName)> All = new[]
+    {
+        (Bounce, "歌词跳跃 (Bounce)"),
+        (Wave, "波浪律动 (Wave)"),
+        (Sweep, "霓虹扫光 (Sweep)"),
+        (Float, "上浮渐变 (Float)"),
+        (Pulse, "缩放脉冲 (Pulse)"),
+        (None, "纯净静态 (Static)"),
+    };
+
+    public static string GetDisplayName(string? id)
+    {
+        foreach (var item in All)
+        {
+            if (string.Equals(item.Id, id, StringComparison.OrdinalIgnoreCase))
+                return item.DisplayName;
+        }
+        return All[0].DisplayName;
+    }
+
+    public static string Next(string? currentId)
+    {
+        for (int i = 0; i < All.Count; i++)
+        {
+            if (string.Equals(All[i].Id, currentId, StringComparison.OrdinalIgnoreCase))
+                return All[(i + 1) % All.Count].Id;
+        }
+        return All[0].Id;
+    }
+}

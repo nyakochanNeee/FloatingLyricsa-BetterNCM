@@ -73,6 +73,10 @@
                                     Click="BtnFx_Click" Margin="1,0" Padding="4,1"
                                     FontFamily="Consolas, monospace" FontSize="10.5"
                                     Foreground="#A78BFA" Background="Transparent" BorderThickness="0" Cursor="Hand"/>
+                            <Button x:Name="BtnKfx" Content="[kfx]" ToolTip="切换高亮模式（歌词跳跃/波浪/扫光/上浮/脉冲/静态）"
+                                    Click="BtnKfx_Click" Margin="1,0" Padding="4,1"
+                                    FontFamily="Consolas, monospace" FontSize="10.5"
+                                    Foreground="#7CFFB2" Background="Transparent" BorderThickness="0" Cursor="Hand"/>
                             <Button x:Name="BtnBg" Content="[bg]" ToolTip="显示/隐藏背景"
                                     Click="BtnBg_Click" Margin="1,0" Padding="4,1"
                                     FontFamily="Consolas, monospace" FontSize="10.5"

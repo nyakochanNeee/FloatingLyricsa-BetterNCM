@@ -261,7 +261,12 @@ public sealed class LyricsCanvas : FrameworkElement
             : (string.IsNullOrWhiteSpace(cfg.FontFamily) ? "Microsoft YaHei UI" : cfg.FontFamily);
 
         int pSize = Math.Clamp(cfg.SizePrimary, 12, 48);
-        int sSize = Math.Clamp(cfg.SizeSecondary, 10, 32);
+        int sSize = Math.Clamp(cfg.SizeSecondary, 11, 34);
+        // 避免副行过小导致留白过多
+        if (sSize < pSize * 0.62)
+        {
+            sSize = Math.Max(sSize, (int)Math.Round(pSize * 0.66));
+        }
 
         int textAlign = theme.IsCodeStyle ? 0 : 2; // 代码风左对齐，非代码风居中
 
@@ -336,6 +341,7 @@ public sealed class LyricsCanvas : FrameworkElement
 
         bool hasActive = allowKaraoke &&
             cfg.KaraokeEffect > 0 &&
+            (cfg.KaraokeStyleId ?? KaraokeStyles.Bounce) != KaraokeStyles.None &&
             _activeOffset >= 0 &&
             _activeLength > 0 &&
             _activeOffset + _activeLength <= primaryText.Length;
@@ -423,6 +429,58 @@ public sealed class LyricsCanvas : FrameworkElement
         var ftShadow = BuildFormattedText(text, fontFamily, fontSize, cfg.WeightPrimary, cfg.SlopePrimary, cfg.UnderlinePrimary, cfg.StrikethroughPrimary, textAlign, maxWidth, dpi, shadowBrush);
         var ftDim = BuildFormattedText(text, fontFamily, fontSize, cfg.WeightPrimary, cfg.SlopePrimary, cfg.UnderlinePrimary, cfg.StrikethroughPrimary, textAlign, maxWidth, dpi, dimBrush);
 
+        string style = cfg.KaraokeStyleId ?? KaraokeStyles.Bounce;
+
+        // 1. 准备渐变画刷（已唱部分）
+        double lineHeight = ftDim.Height;
+        var neonGrad = new LinearGradientBrush
+        {
+            MappingMode = BrushMappingMode.Absolute,
+            StartPoint = new System.Windows.Point(textOrigin.X, fullOrigin.Y),
+            EndPoint = new System.Windows.Point(textOrigin.X + Math.Max(40, maxWidth * 0.8), fullOrigin.Y),
+        };
+        neonGrad.GradientStops.Add(new GradientStop(WithAlpha(theme.Accent1, (byte)(255 * opacity)), 0.0));
+        neonGrad.GradientStops.Add(new GradientStop(WithAlpha(theme.Accent2, (byte)(255 * opacity)), 0.55));
+        neonGrad.GradientStops.Add(new GradientStop(WithAlpha(theme.Accent3, (byte)(255 * opacity)), 1.0));
+
+        // 2. 波浪律动模式（Wave）：整句逐字形成柔和起伏波浪
+        if (style == KaraokeStyles.Wave)
+        {
+            double x = textOrigin.X;
+            double activeCenter = _activeOffset + Math.Max(1, _activeLength) * Math.Clamp(_activeProgress / 1000.0, 0.0, 1.0);
+            for (int i = 0; i < text.Length; i++)
+            {
+                string ch = text[i].ToString();
+                double cw = MeasureWidth(ch, fontFamily, fontSize, cfg.WeightPrimary, cfg.SlopePrimary, dpi);
+                double dist = i - activeCenter;
+                double wave = Math.Exp(-(dist * dist) / 2.2);
+                double wLiftY = -8.5 * wave;
+                double wScale = 1.0 + 0.14 * wave;
+                bool isPlayed = i < _activeOffset + _activeLength;
+                var chBrush = isPlayed
+                    ? (wave > 0.35 ? (System.Windows.Media.Brush)new SolidColorBrush(WithAlpha(theme.ActiveChar, (byte)(255 * opacity))) : neonGrad)
+                    : dimBrush;
+
+                var ftCh = BuildFormattedText(ch, fontFamily, fontSize,
+                    wave > 0.4 ? Math.Min(800, cfg.WeightPrimary + 150) : cfg.WeightPrimary,
+                    cfg.SlopePrimary, false, false, 0, Math.Max(20, cw + 20), dpi, chBrush);
+                double cx = x + cw * 0.5;
+                double cy = fullOrigin.Y + lineHeight * 0.5 + wLiftY;
+                dc.PushTransform(new ScaleTransform(wScale, wScale, cx, cy));
+                dc.DrawText(ftCh, new System.Windows.Point(x, fullOrigin.Y + wLiftY));
+                dc.Pop();
+                x += cw;
+            }
+            if (theme.IsCodeStyle)
+            {
+                double pW = _activeOffset > 0 ? MeasureWidth(text.Substring(0, _activeOffset), fontFamily, fontSize, cfg.WeightPrimary, cfg.SlopePrimary, dpi) : 0;
+                double aW = MeasureWidth(text.Substring(_activeOffset, _activeLength), fontFamily, fontSize, cfg.WeightPrimary, cfg.SlopePrimary, dpi);
+                DrawCursor(dc, theme, textOrigin.X + pW + aW * Math.Clamp(_activeProgress / 1000.0, 0.0, 1.0) + 2, fullOrigin.Y, lineHeight, opacity, alwaysBright: false);
+            }
+            return;
+        }
+
+        // 其他模式：先画暗色底字
         if (cfg.TextShadow)
         {
             dc.DrawText(ftShadow, new System.Windows.Point(fullOrigin.X, fullOrigin.Y + 1.5));
@@ -438,42 +496,69 @@ public sealed class LyricsCanvas : FrameworkElement
         double charX = textOrigin.X + prefixW;
         double progress = Math.Clamp(_activeProgress / 1000.0, 0.0, 1.0);
         double boundaryX = charX + activeW * progress;
-        double lineHeight = ftDim.Height;
 
-        double totalPlayedW = Math.Max(40, boundaryX - textOrigin.X);
-        var neonGrad = new LinearGradientBrush
+        // 已唱部分裁剪高亮（bounce/float/pulse 模式隐藏当前字本身以免重影）
+        double clipEnd = (style == KaraokeStyles.Sweep) ? boundaryX : charX;
+        if (clipEnd > textOrigin.X)
         {
-            MappingMode = BrushMappingMode.Absolute,
-            StartPoint = new System.Windows.Point(textOrigin.X, fullOrigin.Y),
-            EndPoint = new System.Windows.Point(textOrigin.X + Math.Max(totalPlayedW, maxWidth * 0.55), fullOrigin.Y),
-        };
-        neonGrad.GradientStops.Add(new GradientStop(WithAlpha(theme.Accent1, (byte)(255 * opacity)), 0.0));
-        neonGrad.GradientStops.Add(new GradientStop(WithAlpha(theme.Accent2, (byte)(255 * opacity)), 0.55));
-        neonGrad.GradientStops.Add(new GradientStop(WithAlpha(theme.Accent3, (byte)(255 * opacity)), 1.0));
+            var playedRect = new Rect(textOrigin.X - 2, fullOrigin.Y - 4, Math.Max(0, clipEnd - textOrigin.X + 2), lineHeight + 8);
+            var ftPlayed = BuildFormattedText(text, fontFamily, fontSize, cfg.WeightPrimary, cfg.SlopePrimary, cfg.UnderlinePrimary, cfg.StrikethroughPrimary, textAlign, maxWidth, dpi, neonGrad);
+            dc.PushClip(new RectangleGeometry(playedRect));
+            var glowBrush = new SolidColorBrush(WithAlpha(theme.Accent1, (byte)(52 * opacity)));
+            var ftGlow = BuildFormattedText(text, fontFamily, fontSize, cfg.WeightPrimary, cfg.SlopePrimary, false, false, textAlign, maxWidth, dpi, glowBrush);
+            dc.DrawText(ftGlow, new System.Windows.Point(fullOrigin.X - 0.8, fullOrigin.Y));
+            dc.DrawText(ftGlow, new System.Windows.Point(fullOrigin.X + 0.8, fullOrigin.Y));
+            dc.DrawText(ftPlayed, fullOrigin);
+            dc.Pop();
+        }
 
-        var playedRect = new Rect(textOrigin.X - 2, fullOrigin.Y - 4, Math.Max(0, boundaryX - textOrigin.X + 2), lineHeight + 8);
-        var ftPlayed = BuildFormattedText(text, fontFamily, fontSize, cfg.WeightPrimary, cfg.SlopePrimary, cfg.UnderlinePrimary, cfg.StrikethroughPrimary, textAlign, maxWidth, dpi, neonGrad);
+        // 当前字动态效果
+        double bounceSin = Math.Sin(progress * Math.PI);
+        double liftY = 0;
+        double scale = 1.0;
+        if (style == KaraokeStyles.Bounce)
+        {
+            liftY = -9.0 * bounceSin;
+            scale = 1.0 + 0.20 * bounceSin;
+        }
+        else if (style == KaraokeStyles.Float)
+        {
+            liftY = -4.5 * bounceSin;
+            scale = 1.0 + 0.08 * bounceSin;
+        }
+        else if (style == KaraokeStyles.Pulse)
+        {
+            liftY = 0;
+            scale = 1.0 + 0.26 * bounceSin;
+        }
+        else // Sweep
+        {
+            liftY = -1.5 * bounceSin;
+            scale = 1.0 + 0.06 * bounceSin;
+        }
 
-        dc.PushClip(new RectangleGeometry(playedRect));
-        var glowBrush = new SolidColorBrush(WithAlpha(theme.Accent1, (byte)(52 * opacity)));
-        var ftGlow = BuildFormattedText(text, fontFamily, fontSize, cfg.WeightPrimary, cfg.SlopePrimary, false, false, textAlign, maxWidth, dpi, glowBrush);
-        dc.DrawText(ftGlow, new System.Windows.Point(fullOrigin.X - 0.8, fullOrigin.Y));
-        dc.DrawText(ftGlow, new System.Windows.Point(fullOrigin.X + 0.8, fullOrigin.Y));
-        dc.DrawText(ftPlayed, fullOrigin);
-        dc.Pop();
-
-        // 当前字轻微弹跳放大
-        double bounce = Math.Sin(progress * Math.PI);
-        double scale = 1.0 + 0.08 * bounce;
-        double liftY = -2.0 * bounce;
         var activeBrush = new SolidColorBrush(WithAlpha(theme.ActiveChar, (byte)(255 * opacity)));
-        var ftActive = BuildFormattedText(activeStr, fontFamily, fontSize, Math.Min(800, cfg.WeightPrimary + 100), cfg.SlopePrimary, false, false, 0, Math.Max(20, activeW + 20), dpi, activeBrush);
+        var ftActive = BuildFormattedText(activeStr, fontFamily, fontSize, Math.Min(800, cfg.WeightPrimary + 150), cfg.SlopePrimary, false, false, 0, Math.Max(20, activeW + 24), dpi, activeBrush);
 
-        double cx = charX + activeW * 0.5;
-        double cy = fullOrigin.Y + lineHeight * 0.5 + liftY;
-        dc.PushTransform(new ScaleTransform(scale, scale, cx, cy));
+        double acx = charX + activeW * 0.5;
+        double acy = fullOrigin.Y + lineHeight * 0.5 + liftY;
+        dc.PushTransform(new ScaleTransform(scale, scale, acx, acy));
+        if (style is KaraokeStyles.Bounce or KaraokeStyles.Pulse)
+        {
+            var haloBrush = new SolidColorBrush(WithAlpha(theme.Accent1, (byte)(95 * opacity * bounceSin)));
+            var ftHalo = BuildFormattedText(activeStr, fontFamily, fontSize, Math.Min(800, cfg.WeightPrimary + 150), cfg.SlopePrimary, false, false, 0, Math.Max(20, activeW + 24), dpi, haloBrush);
+            dc.DrawText(ftHalo, new System.Windows.Point(charX - 1.2, fullOrigin.Y + liftY));
+            dc.DrawText(ftHalo, new System.Windows.Point(charX + 1.2, fullOrigin.Y + liftY));
+        }
         dc.DrawText(ftActive, new System.Windows.Point(charX, fullOrigin.Y + liftY));
         dc.Pop();
+
+        // 跳跃模式下在当前字下方画一颗小发光圆点
+        if (style == KaraokeStyles.Bounce && activeStr.Trim().Length > 0)
+        {
+            var dotBrush = new SolidColorBrush(WithAlpha(theme.Accent3, (byte)(230 * opacity * bounceSin)));
+            dc.DrawEllipse(dotBrush, null, new System.Windows.Point(charX + activeW * 0.5, fullOrigin.Y + lineHeight + 1.5), 2.8, 2.8);
+        }
 
         if (theme.IsCodeStyle)
         {

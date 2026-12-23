@@ -27,6 +27,7 @@ public partial class MainWindow : Window
     private WinForms.ToolStripMenuItem? _menuVisible;
     private readonly Dictionary<string, WinForms.ToolStripMenuItem> _themeMenus = new();
     private readonly Dictionary<string, WinForms.ToolStripMenuItem> _fxMenus = new();
+    private readonly Dictionary<string, WinForms.ToolStripMenuItem> _kfxMenus = new();
 
     private IntPtr _hwnd = IntPtr.Zero;
     private bool _isHovered = false;
@@ -292,6 +293,18 @@ public partial class MainWindow : Window
             fxRoot.DropDownItems.Add(item);
         }
 
+        var kfxRoot = new WinForms.ToolStripMenuItem("高亮模式（跳跃/波浪等）");
+        foreach (var kfx in KaraokeStyles.All)
+        {
+            string id = kfx.Id;
+            var item = new WinForms.ToolStripMenuItem(kfx.DisplayName, null, (_, _) =>
+            {
+                SetKaraokeStyle(id);
+            });
+            _kfxMenus[id] = item;
+            kfxRoot.DropDownItems.Add(item);
+        }
+
         _menuTopmost = new WinForms.ToolStripMenuItem("置顶显示", null, (_, _) =>
         {
             bool next = !_configStore.Snapshot().AlwaysOnTop;
@@ -322,6 +335,7 @@ public partial class MainWindow : Window
         menu.Items.Add(new WinForms.ToolStripSeparator());
         menu.Items.Add(themeRoot);
         menu.Items.Add(fxRoot);
+        menu.Items.Add(kfxRoot);
         menu.Items.Add(new WinForms.ToolStripSeparator());
         menu.Items.Add(_menuTopmost);
         menu.Items.Add(_menuBg);
@@ -380,6 +394,10 @@ public partial class MainWindow : Window
         {
             kv.Value.Checked = string.Equals(kv.Key, cfg.IntroEffectId, StringComparison.OrdinalIgnoreCase);
         }
+        foreach (var kv in _kfxMenus)
+        {
+            kv.Value.Checked = string.Equals(kv.Key, cfg.KaraokeStyleId, StringComparison.OrdinalIgnoreCase);
+        }
     }
 
     private void SetTheme(string themeId)
@@ -398,6 +416,15 @@ public partial class MainWindow : Window
         var theme = CodeTheme.GetById(_configStore.Snapshot().CodeThemeId);
         ShowTempBadge($"FX: {fxId.ToUpperInvariant()}", theme.Accent2);
         _canvas.ReplayIntroEffect();
+        UpdateTrayCheckStates();
+    }
+
+    private void SetKaraokeStyle(string styleId)
+    {
+        _configStore.Update(c => c.KaraokeStyleId = styleId);
+        var theme = CodeTheme.GetById(_configStore.Snapshot().CodeThemeId);
+        ShowTempBadge($"KFX: {styleId.ToUpperInvariant()}", theme.Accent3);
+        _canvas.RefreshStyle();
         UpdateTrayCheckStates();
     }
 
@@ -481,6 +508,7 @@ public partial class MainWindow : Window
         TabLabel.Text = theme.TabName;
         BtnTheme.Foreground = new SolidColorBrush(theme.Accent1);
         BtnFx.Foreground = new SolidColorBrush(theme.Accent2);
+        BtnKfx.Foreground = new SolidColorBrush(theme.Accent3);
 
         var barGrad = new LinearGradientBrush
         {
@@ -668,6 +696,12 @@ public partial class MainWindow : Window
     {
         var next = IntroEffects.Next(_configStore.Snapshot().IntroEffectId);
         SetIntroEffect(next);
+    }
+
+    private void BtnKfx_Click(object sender, RoutedEventArgs e)
+    {
+        var next = KaraokeStyles.Next(_configStore.Snapshot().KaraokeStyleId);
+        SetKaraokeStyle(next);
     }
 
     private void BtnBg_Click(object sender, RoutedEventArgs e) => ToggleBackground();

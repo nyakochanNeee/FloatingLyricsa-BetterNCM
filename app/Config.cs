@@ -26,6 +26,9 @@ public sealed class LyricsConfig
     [JsonPropertyName("intro_effect")]
     public string IntroEffectId { get; set; } = IntroEffects.Scramble;
 
+    [JsonPropertyName("karaoke_style")]
+    public string KaraokeStyleId { get; set; } = KaraokeStyles.Bounce;
+
     // ---- 悬浮窗特有配置 ----
     [JsonPropertyName("window_x")]
     public double WindowX { get; set; } = -1;
@@ -91,7 +94,7 @@ public sealed class LyricsConfig
     public uint ColorSecondary { get; set; } = 0xCCFFFFFF;
 
     [JsonPropertyName("size_secondary")]
-    public int SizeSecondary { get; set; } = 15;
+    public int SizeSecondary { get; set; } = 16;
 
     [JsonPropertyName("underline_secondary")]
     public bool UnderlineSecondary { get; set; } = false;
@@ -206,6 +209,9 @@ public sealed class ConfigStore
                         break;
                     case "intro_effect":
                         _config.IntroEffectId = value;
+                        break;
+                    case "karaoke_style":
+                        _config.KaraokeStyleId = value;
                         break;
                     case "locked":
                         _config.Locked = value == "true" || value == "1";

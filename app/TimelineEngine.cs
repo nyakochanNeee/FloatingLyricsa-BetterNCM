@@ -210,9 +210,16 @@ public sealed class TimelineEngine
             int idx = Math.Max(0, lo - 1);
             var line = _lines[idx];
             string primary = string.IsNullOrEmpty(line.Text) ? " " : line.Text;
-            string secondary = _hasTranslation
-                ? (line.Translation ?? "")
-                : (idx + 1 < _lines.Count ? _lines[idx + 1].Text : "");
+            // 始终尽量保持双行显示：有翻译显示翻译，该行无翻译则自动补下一句
+            string secondary = "";
+            if (_hasTranslation && !string.IsNullOrWhiteSpace(line.Translation))
+            {
+                secondary = line.Translation.Trim();
+            }
+            else if (idx + 1 < _lines.Count && !string.IsNullOrWhiteSpace(_lines[idx + 1].Text))
+            {
+                secondary = _lines[idx + 1].Text.Trim();
+            }
 
             int activeOffset = -1;
             int activeLength = 0;

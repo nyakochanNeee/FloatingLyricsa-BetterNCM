@@ -138,8 +138,9 @@ function parseYrc(yrcText: string): Map<number, WordTiming[]> {
             for (let i = 0; i < tagA.length; i++) {
                 const textStart = tagA[i].index! + tagA[i][0].length;
                 const textEnd = i + 1 < tagA.length ? tagA[i + 1].index! : rest.length;
-                const text = rest.slice(textStart, textEnd).trim();
-                if (text) {
+                // 保留英文单词间空格，不能对每个词调用 .trim()
+                const text = rest.slice(textStart, textEnd).replace(/\r/g, "");
+                if (text.length) {
                     raw.push({
                         text,
                         start: Number(tagA[i][1]) / 1000,
@@ -158,8 +159,8 @@ function parseYrc(yrcText: string): Map<number, WordTiming[]> {
                     : abs;
                 const textStart = tagB[i].index! + tagB[i][0].length;
                 const textEnd = i + 1 < tagB.length ? tagB[i + 1].index! : rest.length;
-                const text = rest.slice(textStart, textEnd).trim();
-                if (text) {
+                const text = rest.slice(textStart, textEnd).replace(/\r/g, "");
+                if (text.length) {
                     raw.push({ text, start: abs, duration: Math.max(0, next - abs) });
                 }
             }
@@ -279,8 +280,9 @@ function parseKlyric(klyricText: string): Map<number, WordTiming[]> {
         for (let i = 0; i < tags.length; i++) {
             const textStart = tags[i].index! + tags[i][0].length;
             const textEnd = i + 1 < tags.length ? tags[i + 1].index! : rest.length;
-            const text = rest.slice(textStart, textEnd).trim();
-            if (text) {
+            // 保留英文单词间的空格，避免拼接成 "Nomoreneedtocry"
+            const text = rest.slice(textStart, textEnd).replace(/\r/g, "");
+            if (text.length) {
                 raw.push({
                     text,
                     start: Number(tags[i][1]) / 1000,
@@ -322,8 +324,8 @@ async function getLyric(id: number, signal?: AbortSignal): Promise<LyricLine[]> 
             const translations = parseLyric(lyric.tlyric?.lyric ?? "");
             const lines: LyricLine[] = [];
             for (const [time, words] of wordMap) {
-                const text = words.map((word) => word.text).join("");
-                if (!text.trim()) {
+                const text = words.map((word) => word.text).join("").trim();
+                if (!text) {
                     continue;
                 }
                 let translation = "";
