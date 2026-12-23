@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net7.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AssemblyName>FloatingLyrics</AssemblyName>
+    <RootNamespace>FloatingLyrics</RootNamespace>
+    <Version>0.1.0</Version>
+    <Authors>FloatingLyrics</Authors>
+    <Description>脱离任务栏的网易云音乐悬浮窗歌词工具（基于 TaskbarLyrics-BetterNCM）</Description>
+  </PropertyGroup>
+
+</Project>

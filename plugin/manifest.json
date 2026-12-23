@@ -1,0 +1,19 @@
+{
+  "manifest_version": 1,
+  "type": "extension",
+  "name": "FloatingLyrics",
+  "slug": "floating_lyrics_extension",
+  "description": "脱离任务栏的网易云音乐悬浮窗歌词插件（配合 FloatingLyrics.exe 使用）",
+  "preview": "preview.jpg",
+  "version": "0.1.0",
+  "betterncm_version": ">=1.3.0",
+  "author": "FloatingLyrics",
+  "ncm3-compatible": true,
+  "injects": {
+    "Main": [
+      {
+        "file": "./dist/main.js"
+      }
+    ]
+  }
+}

@@ -1,0 +1,131 @@
+<Window x:Class="FloatingLyrics.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="FloatingLyrics"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ShowInTaskbar="False"
+        ResizeMode="NoResize"
+        Width="820"
+        Height="128"
+        MinWidth="320"
+        MinHeight="82"
+        Topmost="True"
+        MouseEnter="Window_MouseEnter"
+        MouseLeave="Window_MouseLeave"
+        MouseLeftButtonDown="Window_MouseLeftButtonDown">
+
+    <Grid x:Name="OuterGrid" Background="Transparent" Margin="4">
+        <Border x:Name="RootBorder"
+                CornerRadius="12"
+                BorderThickness="1"
+                Background="#E210121B">
+
+            <Grid ClipToBounds="True">
+                <Grid.RowDefinitions>
+                    <RowDefinition x:Name="TopBarRow" Height="24"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="2"/>
+                </Grid.RowDefinitions>
+
+                <!-- IDE 极简标题栏 -->
+                <Grid x:Name="TopBar" Grid.Row="0" Background="#450A0C12">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
+                        <Ellipse Width="7" Height="7" Fill="#FF5F56" Margin="0,0,5,0" Opacity="0.9"/>
+                        <Ellipse Width="7" Height="7" Fill="#FFBD2E" Margin="0,0,5,0" Opacity="0.9"/>
+                        <Ellipse Width="7" Height="7" Fill="#27C93F" Margin="0,0,10,0" Opacity="0.9"/>
+
+                        <TextBlock x:Name="TabLabel"
+                                   Text="lyrics.live.ts"
+                                   FontFamily="JetBrains Mono, Cascadia Mono, Consolas, monospace"
+                                   FontSize="10.5"
+                                   Foreground="#8B94B2"
+                                   VerticalAlignment="Center"/>
+                        <TextBlock Text="  ·  "
+                                   FontFamily="Consolas, monospace"
+                                   FontSize="10"
+                                   Foreground="#4B5563"
+                                   VerticalAlignment="Center"/>
+                        <Ellipse x:Name="LiveDot" Width="6" Height="6" Fill="#5CE1E6" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="LiveText"
+                                   Text="STANDBY"
+                                   FontFamily="JetBrains Mono, Cascadia Mono, Consolas, monospace"
+                                   FontSize="9.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="#5CE1E6"
+                                   VerticalAlignment="Center"/>
+                    </StackPanel>
+
+                    <!-- 悬停操作栏（锁定时自动隐藏） -->
+                    <Border x:Name="HoverToolbar"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Center"
+                            Margin="0,0,6,0"
+                            Opacity="0"
+                            Visibility="Collapsed">
+                        <StackPanel Orientation="Horizontal">
+                            <Button x:Name="BtnTheme" Content="[theme]" ToolTip="切换代码主题"
+                                    Click="BtnTheme_Click" Margin="1,0" Padding="4,1"
+                                    FontFamily="Consolas, monospace" FontSize="10.5"
+                                    Foreground="#5CE1E6" Background="Transparent" BorderThickness="0" Cursor="Hand"/>
+                            <Button x:Name="BtnFx" Content="[fx]" ToolTip="切换出场特效（乱码解密/打字机/滑入/无）"
+                                    Click="BtnFx_Click" Margin="1,0" Padding="4,1"
+                                    FontFamily="Consolas, monospace" FontSize="10.5"
+                                    Foreground="#A78BFA" Background="Transparent" BorderThickness="0" Cursor="Hand"/>
+                            <Button x:Name="BtnBg" Content="[bg]" ToolTip="显示/隐藏背景"
+                                    Click="BtnBg_Click" Margin="1,0" Padding="4,1"
+                                    FontFamily="Consolas, monospace" FontSize="10.5"
+                                    Foreground="#9BA8C7" Background="Transparent" BorderThickness="0" Cursor="Hand"/>
+                            <Button x:Name="BtnDemo" Content="[demo]" ToolTip="开关演示歌词"
+                                    Click="BtnDemo_Click" Margin="1,0" Padding="4,1"
+                                    FontFamily="Consolas, monospace" FontSize="10.5"
+                                    Foreground="#9BA8C7" Background="Transparent" BorderThickness="0" Cursor="Hand"/>
+                            <Button x:Name="BtnLock" Content="[lock]" ToolTip="锁定并开启鼠标穿透（可在托盘双击解锁）"
+                                    Click="BtnLock_Click" Margin="1,0" Padding="4,1"
+                                    FontFamily="Consolas, monospace" FontSize="10.5"
+                                    Foreground="#FFD666" Background="Transparent" BorderThickness="0" Cursor="Hand"/>
+                            <Button x:Name="BtnHide" Content="[×]" ToolTip="隐藏到系统托盘"
+                                    Click="BtnHide_Click" Margin="1,0" Padding="4,1"
+                                    FontFamily="Consolas, monospace" FontSize="10.5" FontWeight="Bold"
+                                    Foreground="#FF7875" Background="Transparent" BorderThickness="0" Cursor="Hand"/>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+
+                <!-- 歌词代码画布 -->
+                <ContentPresenter x:Name="LyricsHost" Grid.Row="1"/>
+
+                <!-- 右下角调整大小手柄（悬停且未锁定时显示） -->
+                <Thumb x:Name="ResizeThumb"
+                       Grid.Row="1"
+                       Width="14"
+                       Height="14"
+                       HorizontalAlignment="Right"
+                       VerticalAlignment="Bottom"
+                       Margin="0,0,3,2"
+                       Cursor="SizeNWSE"
+                       Opacity="0"
+                       Visibility="Collapsed"
+                       DragDelta="ResizeThumb_DragDelta">
+                    <Thumb.Template>
+                        <ControlTemplate TargetType="Thumb">
+                            <Grid Background="Transparent">
+                                <Path Data="M 4,12 L 12,4 M 8,12 L 12,8"
+                                      Stroke="#995CE1E6"
+                                      StrokeThickness="1.5"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round"/>
+                            </Grid>
+                        </ControlTemplate>
+                    </Thumb.Template>
+                </Thumb>
+
+                <!-- 底部霓虹进度光条 -->
+                <Grid Grid.Row="2" Background="#1AFFFFFF">
+                    <Border x:Name="ProgressBarFill" HorizontalAlignment="Left" Width="0"/>
+                </Grid>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

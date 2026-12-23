@@ -1,0 +1,16 @@
+{
+  "name": "floating-lyrics-betterncm",
+  "version": "0.1.0",
+  "description": "网易云音乐悬浮窗歌词 BetterNCM 插件（配合 FloatingLyrics.exe）",
+  "main": "dist/main.js",
+  "license": "MIT",
+  "private": true,
+  "dependencies": {},
+  "devDependencies": {
+    "esbuild": "^0.17.13"
+  },
+  "scripts": {
+    "build:dev": "esbuild ./src/main.ts --bundle --format=iife --outdir=dist --sourcemap=inline --watch --target=chrome91",
+    "build": "esbuild ./src/main.ts --bundle --minify --format=iife --outdir=dist --target=chrome91"
+  }
+}

@@ -1,0 +1,12 @@
+# Node
+plugin/node_modules/
+
+# .NET build artifacts
+app/bin/
+app/obj/
+
+# Local temp
+*.log
+*.zip
+.DS_Store
+Thumbs.db
