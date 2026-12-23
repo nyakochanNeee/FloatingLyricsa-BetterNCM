@@ -35,6 +35,8 @@ export interface LyricLine {
 interface SongDetail {
     name: string;
     artists: string;
+    cover: string;
+    duration: number;
 }
 
 interface PlayingInfo {
@@ -357,15 +359,21 @@ async function getDetail(id: number, signal?: AbortSignal): Promise<SongDetail> 
             `https://music.163.com/api/song/detail?ids=[${id}]`,
             signal,
         );
+        const song = detail.songs[0];
+        const rawPic: string = song?.al?.picUrl ?? song?.album?.picUrl ?? "";
+        const cover = rawPic ? `${rawPic.replace(/^http:/, "https:")}?param=160y160` : "";
+        const durMs = Number(song?.dt ?? song?.duration ?? 0);
         return {
-            name: detail.songs[0].name,
-            artists: detail.songs[0].artists
+            name: song?.name ?? "未知歌曲",
+            artists: (song?.ar ?? song?.artists)
                 ?.map((value: any) => value.name)
-                .join(" / "),
+                .join(" / ") ?? "未知歌手",
+            cover,
+            duration: Number.isFinite(durMs) && durMs > 0 ? durMs / 1000 : 0,
         };
     } catch (error) {
         console.error("[Taskbar Lyrics] 获取歌曲详情失败:", error);
-        return { name: "未知歌曲", artists: "未知歌手" };
+        return { name: "未知歌曲", artists: "未知歌手", cover: "", duration: 0 };
     }
 }
 
@@ -709,7 +717,12 @@ export class LyricObserver {
     private async tick(): Promise<void> {
         const playing = this.getPlaying();
         if (!playing) {
-            if (this.lastSongId !== null) {
+            // 如果 channel 事件在正常触发（如 NCM 3.x 中 getPlayingSong() 返回 null），
+            // 不要清空当前歌曲与歌词！
+            if (this.channelHooked && performance.now() - this.lastChannelEventAt < 5000) {
+                return;
+            }
+            if (this.lastSongId !== null && !this.channelHooked) {
                 this.lastSongId = null;
                 this.lastIndex = -1;
                 this.currentLyric = [];
@@ -767,11 +780,18 @@ export class LyricObserver {
             };
             this.currentLyric = [header, ...lyric];
             this.hasTranslation = lyric.some((item) => item.translation?.trim());
-            // 方案 B：切歌时一次性把整首歌时间轴推送给 FloatingLyrics.exe 本地 60fps 驱动
+            const finalDuration = this.duration > 0 ? this.duration : detail.duration;
+            if (this.duration <= 0 && finalDuration > 0) {
+                this.duration = finalDuration;
+            }
+            // 方案 B：切歌时一次性把整首歌时间轴与歌曲信息推送给 FloatingLyrics.exe 本地 60fps 驱动
             sendTimeline({
                 song_id: id,
+                song_name: detail.name,
+                artists: detail.artists,
+                cover_url: detail.cover,
                 has_translation: this.hasTranslation,
-                duration: this.duration,
+                duration: finalDuration,
                 lines: this.currentLyric,
             });
             const anchorTime = this.getCurrentTime();

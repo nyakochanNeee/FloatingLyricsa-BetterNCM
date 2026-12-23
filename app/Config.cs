@@ -29,6 +29,65 @@ public sealed class LyricsConfig
     [JsonPropertyName("karaoke_style")]
     public string KaraokeStyleId { get; set; } = KaraokeStyles.Bounce;
 
+    [JsonPropertyName("ui_layout")]
+    public string UiLayoutId { get; set; } = UiLayouts.Card;
+
+    // ---- 可选酷炫组件（默认不强制开启，可随时开关） ----
+    [JsonPropertyName("show_visualizer")]
+    public bool ShowVisualizer { get; set; } = false;
+
+    [JsonPropertyName("rgb_mode")]
+    public bool RgbMode { get; set; } = false;
+
+    [JsonPropertyName("show_hud")]
+    public bool ShowHud { get; set; } = false;
+
+    [JsonPropertyName("show_vinyl_pod")]
+    public bool ShowVinylPod { get; set; } = true;
+
+    [JsonPropertyName("show_radar_pod")]
+    public bool ShowRadarPod { get; set; } = true;
+
+    [JsonPropertyName("show_cat_pod")]
+    public bool ShowCatPod { get; set; } = true;
+
+    [JsonPropertyName("show_particles")]
+    public bool ShowParticles { get; set; } = true;
+
+    [JsonPropertyName("three_line_mode")]
+    public bool ThreeLineMode { get; set; } = true;
+
+    [JsonPropertyName("auto_collapse")]
+    public bool AutoCollapse { get; set; } = false;
+
+    [JsonPropertyName("real_audio_fft")]
+    public bool RealAudioFft { get; set; } = true;
+
+    [JsonPropertyName("chameleon_mode")]
+    public bool ChameleonMode { get; set; } = true;
+
+    [JsonPropertyName("show_ambilight")]
+    public bool ShowAmbilight { get; set; } = false;
+
+    [JsonPropertyName("show_mouse_glow")]
+    public bool ShowMouseGlow { get; set; } = false;
+
+    // ---- 桌面氛围特效（全部默认关闭，按需开启） ----
+    [JsonPropertyName("fx_snow")]
+    public bool FxSnow { get; set; } = false;
+
+    [JsonPropertyName("fx_rain")]
+    public bool FxRain { get; set; } = false;
+
+    [JsonPropertyName("fx_mouse_trail")]
+    public bool FxMouseTrail { get; set; } = false;
+
+    [JsonPropertyName("fx_click_burst")]
+    public bool FxClickBurst { get; set; } = false;
+
+    [JsonPropertyName("show_orbit_lyrics")]
+    public bool ShowOrbitLyrics { get; set; } = false;
+
     // ---- 悬浮窗特有配置 ----
     [JsonPropertyName("window_x")]
     public double WindowX { get; set; } = -1;
@@ -212,6 +271,78 @@ public sealed class ConfigStore
                         break;
                     case "karaoke_style":
                         _config.KaraokeStyleId = value;
+                        break;
+                    case "ui_layout":
+                        _config.UiLayoutId = value;
+                        windowChanged = true;
+                        break;
+                    case "show_visualizer":
+                        _config.ShowVisualizer = value == "true" || value == "1";
+                        break;
+                    case "rgb_mode":
+                        _config.RgbMode = value == "true" || value == "1";
+                        windowChanged = true;
+                        break;
+                    case "show_hud":
+                        _config.ShowHud = value == "true" || value == "1";
+                        windowChanged = true;
+                        break;
+                    case "show_vinyl_pod":
+                        _config.ShowVinylPod = value == "true" || value == "1";
+                        windowChanged = true;
+                        break;
+                    case "show_radar_pod":
+                        _config.ShowRadarPod = value == "true" || value == "1";
+                        windowChanged = true;
+                        break;
+                    case "show_cat_pod":
+                        _config.ShowCatPod = value == "true" || value == "1";
+                        windowChanged = true;
+                        break;
+                    case "show_particles":
+                        _config.ShowParticles = value == "true" || value == "1";
+                        break;
+                    case "three_line_mode":
+                        _config.ThreeLineMode = value == "true" || value == "1";
+                        break;
+                    case "auto_collapse":
+                        _config.AutoCollapse = value == "true" || value == "1";
+                        windowChanged = true;
+                        break;
+                    case "real_audio_fft":
+                        _config.RealAudioFft = value == "true" || value == "1";
+                        break;
+                    case "chameleon_mode":
+                        _config.ChameleonMode = value == "true" || value == "1";
+                        windowChanged = true;
+                        break;
+                    case "show_ambilight":
+                        _config.ShowAmbilight = value == "true" || value == "1";
+                        windowChanged = true;
+                        break;
+                    case "show_mouse_glow":
+                        _config.ShowMouseGlow = value == "true" || value == "1";
+                        windowChanged = true;
+                        break;
+                    case "fx_snow":
+                        _config.FxSnow = value == "true" || value == "1";
+                        windowChanged = true;
+                        break;
+                    case "fx_rain":
+                        _config.FxRain = value == "true" || value == "1";
+                        windowChanged = true;
+                        break;
+                    case "fx_mouse_trail":
+                        _config.FxMouseTrail = value == "true" || value == "1";
+                        windowChanged = true;
+                        break;
+                    case "fx_click_burst":
+                        _config.FxClickBurst = value == "true" || value == "1";
+                        windowChanged = true;
+                        break;
+                    case "show_orbit_lyrics":
+                        _config.ShowOrbitLyrics = value == "true" || value == "1";
+                        windowChanged = true;
                         break;
                     case "locked":
                         _config.Locked = value == "true" || value == "1";

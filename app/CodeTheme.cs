@@ -200,6 +200,30 @@ public sealed record CodeTheme(
             IsCodeStyle: false),
     };
 
+    public static System.Windows.Media.Color? ChameleonAccent1 { get; set; }
+    public static System.Windows.Media.Color? ChameleonAccent2 { get; set; }
+    public static bool ChameleonActive { get; set; }
+
+    public static CodeTheme GetEffective(string? id, bool chameleonEnabled)
+    {
+        var t = GetById(id);
+        if (!chameleonEnabled || !ChameleonActive || !ChameleonAccent1.HasValue || !ChameleonAccent2.HasValue)
+            return t;
+        var a1 = ChameleonAccent1.Value;
+        var a3 = ChameleonAccent2.Value;
+        var a2 = System.Windows.Media.Color.FromRgb(
+            (byte)((a1.R + a3.R) / 2),
+            (byte)((a1.G + a3.G) / 2),
+            (byte)((a1.B + a3.B) / 2));
+        return t with
+        {
+            Accent1 = a1,
+            Accent2 = a2,
+            Accent3 = a3,
+            CursorColor = a3,
+        };
+    }
+
     public static CodeTheme GetById(string? id)
     {
         if (!string.IsNullOrWhiteSpace(id))
@@ -280,6 +304,44 @@ public static class KaraokeStyles
         (Float, "上浮渐变 (Float)"),
         (Pulse, "缩放脉冲 (Pulse)"),
         (None, "纯净静态 (Static)"),
+    };
+
+    public static string GetDisplayName(string? id)
+    {
+        foreach (var item in All)
+        {
+            if (string.Equals(item.Id, id, StringComparison.OrdinalIgnoreCase))
+                return item.DisplayName;
+        }
+        return All[0].DisplayName;
+    }
+
+    public static string Next(string? currentId)
+    {
+        for (int i = 0; i < All.Count; i++)
+        {
+            if (string.Equals(All[i].Id, currentId, StringComparison.OrdinalIgnoreCase))
+                return All[(i + 1) % All.Count].Id;
+        }
+        return All[0].Id;
+    }
+}
+
+public static class UiLayouts
+{
+    public const string Card = "card";
+    public const string Vinyl = "vinyl";
+    public const string Island = "island";
+    public const string CyberHud = "cyberhud";
+    public const string Minimal = "minimal";
+
+    public static readonly IReadOnlyList<(string Id, string DisplayName)> All = new[]
+    {
+        (Card, "经典卡片 / IDE (Card)"),
+        (Vinyl, "黑胶唱片 (Vinyl Disc)"),
+        (Island, "灵动岛胶囊 (Island)"),
+        (CyberHud, "赛博机甲 HUD (CyberHUD)"),
+        (Minimal, "纯净漂浮 (Minimal)"),
     };
 
     public static string GetDisplayName(string? id)

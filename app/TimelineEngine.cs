@@ -37,6 +37,15 @@ public sealed class TimelinePayload
     [JsonPropertyName("song_id")]
     public long SongId { get; set; }
 
+    [JsonPropertyName("song_name")]
+    public string? SongName { get; set; }
+
+    [JsonPropertyName("artists")]
+    public string? Artists { get; set; }
+
+    [JsonPropertyName("cover_url")]
+    public string? CoverUrl { get; set; }
+
     [JsonPropertyName("has_translation")]
     public bool HasTranslation { get; set; }
 
@@ -73,6 +82,13 @@ public readonly struct TimelineFrame
     public readonly int ActiveProgress; // 0..1000
     public readonly double LineProgress; // 0..1
     public readonly bool IsPlaying;
+    public readonly string SongName;
+    public readonly string Artists;
+    public readonly string CoverUrl;
+    public readonly double CurrentTime;
+    public readonly double Duration;
+    public readonly double SongProgress; // 0..1
+    public readonly string PrevLine;
 
     public TimelineFrame(
         bool hasData,
@@ -83,7 +99,14 @@ public readonly struct TimelineFrame
         int activeLength,
         int activeProgress,
         double lineProgress,
-        bool isPlaying)
+        bool isPlaying,
+        string songName = "",
+        string artists = "",
+        string coverUrl = "",
+        double currentTime = 0,
+        double duration = 0,
+        double songProgress = 0,
+        string prevLine = "")
     {
         HasData = hasData;
         LineIndex = lineIndex;
@@ -94,6 +117,13 @@ public readonly struct TimelineFrame
         ActiveProgress = activeProgress;
         LineProgress = lineProgress;
         IsPlaying = isPlaying;
+        SongName = songName;
+        Artists = artists;
+        CoverUrl = coverUrl;
+        CurrentTime = currentTime;
+        Duration = duration;
+        SongProgress = songProgress;
+        PrevLine = prevLine;
     }
 }
 
@@ -110,6 +140,9 @@ public sealed class TimelineEngine
     private bool _hasTranslation = false;
     private double _duration = 0;
     private long _songId = 0;
+    private string _songName = "";
+    private string _artists = "";
+    private string _coverUrl = "";
 
     private double _anchorTime = 0;
     private long _anchorTicks = Stopwatch.GetTimestamp();
@@ -121,6 +154,9 @@ public sealed class TimelineEngine
         lock (_lock)
         {
             _songId = payload.SongId;
+            _songName = payload.SongName ?? "";
+            _artists = payload.Artists ?? "";
+            _coverUrl = payload.CoverUrl ?? "";
             _hasTranslation = payload.HasTranslation;
             _duration = payload.Duration > 0 ? payload.Duration : 0;
             _lines = payload.Lines ?? new List<LyricLineDto>();
@@ -276,10 +312,18 @@ public sealed class TimelineEngine
                 lineProgress = Math.Clamp((t - start) / (end - start), 0.0, 1.0);
             }
 
+            string prevLine = (idx > 0 && !string.IsNullOrWhiteSpace(_lines[idx - 1].Text))
+                ? _lines[idx - 1].Text.Trim()
+                : "";
+
+            double effectiveDur = _duration > 0 ? _duration : (_lines.Count > 0 ? Math.Max(1, _lines[^1].Time + 5.0) : 0);
+            double songProgress = effectiveDur > 0 ? Math.Clamp(t / effectiveDur, 0.0, 1.0) : 0.0;
+
             return new TimelineFrame(
                 true, idx, primary, secondary,
                 activeOffset, activeLength, activeProgress,
-                lineProgress, _isPlaying);
+                lineProgress, _isPlaying,
+                _songName, _artists, _coverUrl, t, effectiveDur, songProgress, prevLine);
         }
     }
 }

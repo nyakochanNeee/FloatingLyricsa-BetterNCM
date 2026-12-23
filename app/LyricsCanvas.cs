@@ -12,13 +12,32 @@ public sealed class LyricsCanvas : FrameworkElement
 
     private string _prevPrimary = "";
     private string _prevSecondary = "";
-    private string _curPrimary = "FloatingLyrics.start()";
+    private string _prevContextLine = "";
+    private string _curPrimary = "SHUD.start()";
     private string _curSecondary = "waiting for NetEase Cloud Music stream...";
 
     private int _lineNumber = 1;
     private int _activeOffset = -1;
     private int _activeLength = 0;
     private int _activeProgress = 0;
+    private bool _isPlayingVisual = false;
+    private double _audioPeak = 0;
+    private double _beatEnergy = 0;
+
+    // 星空粒子系统（26 颗微粒）
+    private struct Particle { public double X, Y, Vx, Vy, R, Alpha, Phase; }
+    private readonly Particle[] _particles = new Particle[26];
+    private bool _particlesInit = false;
+    private DateTime _lastParticleTick = DateTime.UtcNow;
+
+    // 黑胶唱片旋转角度（度）
+    private double _vinylAngle = 0;
+    private DateTime _lastVinylTick = DateTime.UtcNow;
+
+    // 频谱律动条平滑状态（20 根柱 + 峰值保持帽）
+    private const int VizBarCount = 20;
+    private readonly double[] _vizLevels = new double[VizBarCount];
+    private readonly double[] _vizPeaks = new double[VizBarCount];
 
     private DateTime _lineChangedAt = DateTime.UtcNow;
     private int _scrambleSeed = 1;
@@ -41,8 +60,16 @@ public sealed class LyricsCanvas : FrameworkElement
     public double CurrentLineProgress { get; private set; } = 0.0;
     public bool IsAnimating => _lineAnimating;
 
-    public void SetLyrics(string primary, string secondary, int activeOffset, int activeLength, int activeProgress, double? lineProgressOverride = null, int? lineNumberOverride = null)
+    public void SetAudioMetrics(double peak, double beatEnergy)
     {
+        _audioPeak = peak;
+        _beatEnergy = beatEnergy;
+    }
+
+    public void SetLyrics(string primary, string secondary, int activeOffset, int activeLength, int activeProgress, double? lineProgressOverride = null, int? lineNumberOverride = null, bool isPlaying = true, string prevContextLine = "")
+    {
+        _isPlayingVisual = isPlaying;
+        _prevContextLine = prevContextLine ?? "";
         string nextP = string.IsNullOrEmpty(primary) ? " " : primary;
         string nextS = string.IsNullOrEmpty(secondary) ? " " : secondary;
 
@@ -103,12 +130,35 @@ public sealed class LyricsCanvas : FrameworkElement
         if (width <= 1 || height <= 1) return;
 
         var cfg = _configStore.Snapshot();
-        var theme = CodeTheme.GetById(cfg.CodeThemeId);
+        var theme = CodeTheme.GetEffective(cfg.CodeThemeId, cfg.ChameleonMode);
         string intro = cfg.IntroEffectId ?? IntroEffects.Scramble;
+        string layout = cfg.UiLayoutId ?? UiLayouts.Card;
         double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
 
-        double gutterWidth = theme.IsCodeStyle ? 42 : 0;
-        if (cfg.ShowBackground)
+        double leftReserve = 0;
+        double rightReserve = 0;
+
+        if (layout == UiLayouts.Vinyl)
+        {
+            leftReserve = DrawVinylChrome(dc, theme, cfg.RgbMode, width, height);
+        }
+        else if (layout == UiLayouts.Island)
+        {
+            DrawIslandChrome(dc, theme, cfg.RgbMode, width, height, out leftReserve, out rightReserve);
+        }
+        else if (layout == UiLayouts.CyberHud)
+        {
+            DrawCyberHudChrome(dc, theme, cfg.RgbMode, width, height);
+            leftReserve = 16;
+            rightReserve = 16;
+        }
+        else if (layout == UiLayouts.Minimal)
+        {
+            DrawMinimalProgress(dc, theme, cfg.RgbMode, width, height);
+        }
+
+        double gutterWidth = (layout == UiLayouts.Card && theme.IsCodeStyle) ? 42 : 0;
+        if (layout == UiLayouts.Card && cfg.ShowBackground)
         {
             if (theme.HasScanlines)
             {
@@ -120,6 +170,22 @@ public sealed class LyricsCanvas : FrameworkElement
                 dc.DrawLine(sepPen, new System.Windows.Point(gutterWidth, 4), new System.Windows.Point(gutterWidth, height - 4));
             }
         }
+
+        // 可选：背景星尘粒子特效（随音频节拍加速泛光）
+        if (cfg.ShowParticles)
+        {
+            DrawParticles(dc, theme, cfg.RgbMode, width, height);
+        }
+
+        // 可选：律动频谱条（右下角/底部装饰，不遮挡歌词）
+        if (cfg.ShowVisualizer)
+        {
+            DrawVisualizerBars(dc, theme, cfg.RgbMode, cfg.RealAudioFft, width, height);
+        }
+
+        double effectiveLeft = leftReserve > 0 ? leftReserve : gutterWidth;
+        double effectiveRight = rightReserve;
+        double contentSpanW = Math.Max(80, width - effectiveLeft - effectiveRight);
 
         double elapsedMs = (DateTime.UtcNow - _lineChangedAt).TotalMilliseconds;
 
@@ -135,13 +201,13 @@ public sealed class LyricsCanvas : FrameworkElement
             double eased = 1.0 - rem * rem * rem;
 
             DrawCodePair(
-                dc, cfg, theme, dpi, width, height, gutterWidth,
+                dc, cfg, theme, layout, dpi, contentSpanW, height, effectiveLeft,
                 _prevPrimary, _prevSecondary, Math.Max(1, _lineNumber - 1),
                 (float)(1.0 - eased), -SlideDistance * eased,
                 allowKaraoke: false, forceCursorAtEnd: false);
 
             DrawCodePair(
-                dc, cfg, theme, dpi, width, height, gutterWidth,
+                dc, cfg, theme, layout, dpi, contentSpanW, height, effectiveLeft,
                 _curPrimary, _curSecondary, _lineNumber,
                 (float)eased, SlideDistance * (1.0 - eased),
                 allowKaraoke: true, forceCursorAtEnd: false);
@@ -161,7 +227,7 @@ public sealed class LyricsCanvas : FrameworkElement
                 string scrambledP = BuildScrambledText(_curPrimary, progress, _scrambleSeed + tickFrame * 31);
                 string scrambledS = BuildScrambledText(_curSecondary, Math.Min(1.0, progress * 1.15), _scrambleSeed + tickFrame * 17 + 7);
                 DrawCodePair(
-                    dc, cfg, theme, dpi, width, height, gutterWidth,
+                    dc, cfg, theme, layout, dpi, contentSpanW, height, effectiveLeft,
                     scrambledP, scrambledS, _lineNumber,
                     1f, 0,
                     allowKaraoke: false, forceCursorAtEnd: false, isGlitchFrame: true);
@@ -183,7 +249,7 @@ public sealed class LyricsCanvas : FrameworkElement
                 string typedP = _curPrimary.Substring(0, Math.Min(_curPrimary.Length, pLen));
                 string typedS = _curSecondary.Substring(0, Math.Min(_curSecondary.Length, sLen));
                 DrawCodePair(
-                    dc, cfg, theme, dpi, width, height, gutterWidth,
+                    dc, cfg, theme, layout, dpi, contentSpanW, height, effectiveLeft,
                     typedP, typedS, _lineNumber,
                     1f, 0,
                     allowKaraoke: false, forceCursorAtEnd: true);
@@ -193,7 +259,7 @@ public sealed class LyricsCanvas : FrameworkElement
 
         _lineAnimating = false;
         DrawCodePair(
-            dc, cfg, theme, dpi, width, height, gutterWidth,
+            dc, cfg, theme, layout, dpi, contentSpanW, height, effectiveLeft,
             _curPrimary, _curSecondary, _lineNumber,
             1f, 0,
             allowKaraoke: true, forceCursorAtEnd: false);
@@ -221,6 +287,146 @@ public sealed class LyricsCanvas : FrameworkElement
         return sb.ToString();
     }
 
+    private void DrawParticles(DrawingContext dc, CodeTheme theme, bool rgbMode, double width, double height)
+    {
+        if (!_particlesInit)
+        {
+            _particlesInit = true;
+            var rng = new Random(42);
+            for (int i = 0; i < _particles.Length; i++)
+            {
+                _particles[i] = new Particle
+                {
+                    X = rng.NextDouble(),
+                    Y = rng.NextDouble(),
+                    Vx = (rng.NextDouble() - 0.5) * 0.045,
+                    Vy = -(0.04 + rng.NextDouble() * 0.08),
+                    R = 1.0 + rng.NextDouble() * 1.9,
+                    Alpha = 0.25 + rng.NextDouble() * 0.55,
+                    Phase = rng.NextDouble() * Math.PI * 2,
+                };
+            }
+        }
+
+        var now = DateTime.UtcNow;
+        double dt = Math.Clamp((now - _lastParticleTick).TotalSeconds, 0, 0.1);
+        _lastParticleTick = now;
+        double nowSec = now.Ticks / 10_000_000.0;
+        double speedBoost = _isPlayingVisual ? (1.0 + _beatEnergy * 2.2) : 0.3;
+        double hueBase = (nowSec * 90.0) % 360.0;
+
+        for (int i = 0; i < _particles.Length; i++)
+        {
+            ref var p = ref _particles[i];
+            p.X += p.Vx * dt * speedBoost;
+            p.Y += p.Vy * dt * speedBoost;
+            if (p.Y < -0.05) { p.Y = 1.05; p.X = (p.X + 0.37) % 1.0; }
+            if (p.X < -0.05) p.X = 1.05;
+            if (p.X > 1.05) p.X = -0.05;
+
+            double twinkle = 0.65 + 0.35 * Math.Sin(nowSec * 3.8 + p.Phase);
+            byte a = (byte)Math.Clamp((p.Alpha * twinkle + _beatEnergy * 0.22) * 255, 18, 220);
+            var col = rgbMode
+                ? HsvToColor((hueBase + i * 19.0) % 360.0, 0.85, 1.0, a)
+                : WithAlpha(i % 2 == 0 ? theme.Accent1 : theme.Accent3, a);
+            double r = p.R * (1.0 + _beatEnergy * 0.45);
+            dc.DrawEllipse(new SolidColorBrush(col), null, new System.Windows.Point(p.X * width, p.Y * height), r, r);
+        }
+    }
+
+    private void DrawVisualizerBars(DrawingContext dc, CodeTheme theme, bool rgbMode, bool realAudio, double width, double height)
+    {
+        double nowSec = DateTime.UtcNow.Ticks / 10_000_000.0;
+        double barW = 3.5;
+        double gap = 3.0;
+        double totalW = VizBarCount * barW + (VizBarCount - 1) * gap;
+        double startX = width - totalW - 14;
+        double baseY = height - 6;
+        double maxH = Math.Min(38, height * 0.45);
+        double hueBase = (nowSec * 90.0) % 360.0;
+
+        for (int i = 0; i < VizBarCount; i++)
+        {
+            double target;
+            if (realAudio && _audioPeak > 0.005)
+            {
+                double env = 0.50 + 0.50 * Math.Sin((i / (double)(VizBarCount - 1)) * Math.PI);
+                double harm = 0.62 + 0.24 * Math.Sin(nowSec * 12.0 + i * 0.85) + 0.14 * Math.Cos(nowSec * 7.5 - i * 1.1);
+                target = Math.Clamp((_audioPeak * 1.15 + _beatEnergy * 0.35) * env * harm, 0.05, 1.0);
+            }
+            else if (_isPlayingVisual)
+            {
+                double wave1 = Math.Sin(nowSec * 7.2 + i * 0.65);
+                double wave2 = Math.Sin(nowSec * 11.5 - i * 1.12);
+                double wave3 = Math.Cos(nowSec * 4.3 + i * 0.42);
+                double env = 0.55 + 0.45 * Math.Sin((i / (double)(VizBarCount - 1)) * Math.PI);
+                target = Math.Clamp((0.46 + 0.28 * wave1 + 0.18 * wave2 + 0.16 * wave3) * env, 0.08, 1.0);
+            }
+            else
+            {
+                target = 0.06 + 0.04 * Math.Sin(nowSec * 1.8 + i * 0.5);
+            }
+
+            _vizLevels[i] += (target - _vizLevels[i]) * 0.26;
+            if (_vizLevels[i] >= _vizPeaks[i])
+            {
+                _vizPeaks[i] = _vizLevels[i];
+            }
+            else
+            {
+                _vizPeaks[i] = Math.Max(_vizLevels[i], _vizPeaks[i] - 0.014);
+            }
+
+            double h = Math.Max(2.5, maxH * _vizLevels[i]);
+            double x = startX + i * (barW + gap);
+            double y = baseY - h;
+
+            System.Windows.Media.Color barColor = rgbMode
+                ? HsvToColor((hueBase + i * 14.0) % 360.0, 0.85, 1.0, 0xCC)
+                : LerpColor(theme.Accent1, theme.Accent3, i / (double)(VizBarCount - 1), 0xB8);
+
+            var brush = new SolidColorBrush(barColor);
+            dc.DrawRoundedRectangle(brush, null, new Rect(x, y, barW, h), 1.5, 1.5);
+
+            // 峰值保持小圆帽
+            double peakY = baseY - Math.Max(3.0, maxH * _vizPeaks[i]) - 2.5;
+            var peakColor = rgbMode
+                ? HsvToColor((hueBase + i * 14.0 + 40.0) % 360.0, 0.9, 1.0, 0xE6)
+                : WithAlpha(theme.ActiveChar, 0xC8);
+            dc.DrawRoundedRectangle(new SolidColorBrush(peakColor), null, new Rect(x, peakY, barW, 1.8), 0.9, 0.9);
+        }
+    }
+
+    public static System.Windows.Media.Color HsvToColor(double h, double s, double v, byte alpha = 255)
+    {
+        h = ((h % 360) + 360) % 360;
+        double c = v * s;
+        double x = c * (1 - Math.Abs((h / 60.0) % 2 - 1));
+        double m = v - c;
+        double r = 0, g = 0, b = 0;
+        if (h < 60) { r = c; g = x; }
+        else if (h < 120) { r = x; g = c; }
+        else if (h < 180) { g = c; b = x; }
+        else if (h < 240) { g = x; b = c; }
+        else if (h < 300) { r = x; b = c; }
+        else { r = c; b = x; }
+        return System.Windows.Media.Color.FromArgb(
+            alpha,
+            (byte)Math.Round((r + m) * 255),
+            (byte)Math.Round((g + m) * 255),
+            (byte)Math.Round((b + m) * 255));
+    }
+
+    private static System.Windows.Media.Color LerpColor(System.Windows.Media.Color a, System.Windows.Media.Color b, double t, byte alpha)
+    {
+        t = Math.Clamp(t, 0, 1);
+        return System.Windows.Media.Color.FromArgb(
+            alpha,
+            (byte)Math.Round(a.R + (b.R - a.R) * t),
+            (byte)Math.Round(a.G + (b.G - a.G) * t),
+            (byte)Math.Round(a.B + (b.B - a.B) * t));
+    }
+
     private static void DrawSubtleGrid(DrawingContext dc, double width, double height)
     {
         var scanPen = new System.Windows.Media.Pen(new SolidColorBrush(System.Windows.Media.Color.FromArgb(0x09, 0xFF, 0xFF, 0xFF)), 1.0);
@@ -230,10 +436,183 @@ public sealed class LyricsCanvas : FrameworkElement
         }
     }
 
+    private double DrawVinylChrome(DrawingContext dc, CodeTheme theme, bool rgbMode, double width, double height)
+    {
+        var now = DateTime.UtcNow;
+        double dt = Math.Clamp((now - _lastVinylTick).TotalSeconds, 0, 0.1);
+        _lastVinylTick = now;
+        if (_isPlayingVisual)
+        {
+            _vinylAngle = (_vinylAngle + dt * 58.0) % 360.0;
+        }
+
+        double hue = (now.Ticks / 10_000_000.0 * 90.0) % 360.0;
+        var accentA = rgbMode ? HsvToColor(hue, 0.9, 1.0, 0xFF) : theme.Accent1;
+        var accentB = rgbMode ? HsvToColor((hue + 140) % 360.0, 0.9, 1.0, 0xFF) : theme.Accent3;
+
+        double r = Math.Clamp(height * 0.40, 22, 42);
+        double cx = r + 18;
+        double cy = height * 0.5;
+
+        // 外发光环
+        dc.DrawEllipse(null, new System.Windows.Media.Pen(new SolidColorBrush(WithAlpha(accentA, 0x55)), 2.0), new System.Windows.Point(cx, cy), r + 3.5, r + 3.5);
+
+        // 旋转唱片本体
+        dc.PushTransform(new RotateTransform(_vinylAngle, cx, cy));
+        dc.DrawEllipse(new SolidColorBrush(System.Windows.Media.Color.FromRgb(0x14, 0x15, 0x1B)),
+            new System.Windows.Media.Pen(new SolidColorBrush(WithAlpha(accentA, 0x66)), 1.2),
+            new System.Windows.Point(cx, cy), r, r);
+
+        // 唱片同心纹路
+        var groovePen = new System.Windows.Media.Pen(new SolidColorBrush(System.Windows.Media.Color.FromArgb(0x28, 0xFF, 0xFF, 0xFF)), 0.8);
+        dc.DrawEllipse(null, groovePen, new System.Windows.Point(cx, cy), r * 0.82, r * 0.82);
+        dc.DrawEllipse(null, groovePen, new System.Windows.Point(cx, cy), r * 0.66, r * 0.66);
+
+        // 旋转高光扇区（让人一眼看出唱片在转动）
+        var sheenPen = new System.Windows.Media.Pen(new SolidColorBrush(System.Windows.Media.Color.FromArgb(0x40, 0xFF, 0xFF, 0xFF)), 2.2)
+        {
+            StartLineCap = PenLineCap.Round,
+            EndLineCap = PenLineCap.Round,
+        };
+        dc.DrawLine(sheenPen, new System.Windows.Point(cx + r * 0.42, cy - r * 0.25), new System.Windows.Point(cx + r * 0.78, cy - r * 0.45));
+        dc.DrawLine(sheenPen, new System.Windows.Point(cx - r * 0.42, cy + r * 0.25), new System.Windows.Point(cx - r * 0.78, cy + r * 0.45));
+
+        // 中心彩色贴标 + 转轴小孔
+        var labelGrad = new LinearGradientBrush(accentA, accentB, 45);
+        dc.DrawEllipse(labelGrad, null, new System.Windows.Point(cx, cy), r * 0.36, r * 0.36);
+        dc.DrawEllipse(new SolidColorBrush(System.Windows.Media.Color.FromRgb(0x0F, 0x10, 0x16)), null, new System.Windows.Point(cx, cy), r * 0.11, r * 0.11);
+        // 小白点方便观察旋转速度
+        dc.DrawEllipse(System.Windows.Media.Brushes.White, null, new System.Windows.Point(cx + r * 0.22, cy), 1.8, 1.8);
+        dc.Pop();
+
+        // 唱片外圈进度弧
+        if (CurrentLineProgress > 0.01)
+        {
+            DrawArc(dc, cx, cy, r + 3.5, CurrentLineProgress, accentB, 2.2);
+        }
+
+        return cx + r + 14;
+    }
+
+    private void DrawIslandChrome(DrawingContext dc, CodeTheme theme, bool rgbMode, double width, double height, out double leftReserve, out double rightReserve)
+    {
+        double nowSec = DateTime.UtcNow.Ticks / 10_000_000.0;
+        double hue = (nowSec * 90.0) % 360.0;
+        var accent = rgbMode ? HsvToColor(hue, 0.9, 1.0, 0xFF) : theme.Accent1;
+        var accent2 = rgbMode ? HsvToColor((hue + 140) % 360.0, 0.9, 1.0, 0xFF) : theme.Accent3;
+
+        // 左侧 4 根迷你律动条
+        double lx = 22;
+        double cy = height * 0.5;
+        for (int i = 0; i < 4; i++)
+        {
+            double wave = _isPlayingVisual
+                ? 0.35 + 0.65 * Math.Abs(Math.Sin(nowSec * (5.5 + i * 1.1) + i * 0.9))
+                : 0.28;
+            double bh = Math.Max(4, 24 * wave);
+            var b = new SolidColorBrush(i % 2 == 0 ? accent : accent2);
+            dc.DrawRoundedRectangle(b, null, new Rect(lx + i * 6.5, cy - bh * 0.5, 3.6, bh), 1.8, 1.8);
+        }
+
+        // 右侧迷你环形进度条
+        double r = 13;
+        double rx = width - 30;
+        dc.DrawEllipse(null, new System.Windows.Media.Pen(new SolidColorBrush(System.Windows.Media.Color.FromArgb(0x38, 0xFF, 0xFF, 0xFF)), 2.2),
+            new System.Windows.Point(rx, cy), r, r);
+        DrawArc(dc, rx, cy, r, Math.Max(0.03, CurrentLineProgress), accent2, 2.4);
+        dc.DrawEllipse(new SolidColorBrush(accent), null, new System.Windows.Point(rx, cy), 3.0, 3.0);
+
+        leftReserve = 52;
+        rightReserve = 52;
+    }
+
+    private void DrawCyberHudChrome(DrawingContext dc, CodeTheme theme, bool rgbMode, double width, double height)
+    {
+        double nowSec = DateTime.UtcNow.Ticks / 10_000_000.0;
+        double hue = (nowSec * 90.0) % 360.0;
+        var c1 = rgbMode ? HsvToColor(hue, 0.9, 1.0, 0xEE) : WithAlpha(theme.Accent1, 0xDD);
+        var c2 = rgbMode ? HsvToColor((hue + 150) % 360.0, 0.9, 1.0, 0xEE) : WithAlpha(theme.Accent3, 0xCC);
+        var p1 = new System.Windows.Media.Pen(new SolidColorBrush(c1), 2.2);
+        var p2 = new System.Windows.Media.Pen(new SolidColorBrush(c2), 1.5);
+
+        double m = 6;
+        double L = 18;
+        // 四个机甲 L 型瞄准角框
+        dc.DrawLine(p1, new System.Windows.Point(m, m + L), new System.Windows.Point(m, m));
+        dc.DrawLine(p1, new System.Windows.Point(m, m), new System.Windows.Point(m + L, m));
+
+        dc.DrawLine(p1, new System.Windows.Point(width - m - L, m), new System.Windows.Point(width - m, m));
+        dc.DrawLine(p1, new System.Windows.Point(width - m, m), new System.Windows.Point(width - m, m + L));
+
+        dc.DrawLine(p2, new System.Windows.Point(m, height - m - L), new System.Windows.Point(m, height - m));
+        dc.DrawLine(p2, new System.Windows.Point(m, height - m), new System.Windows.Point(m + L, height - m));
+
+        dc.DrawLine(p2, new System.Windows.Point(width - m - L, height - m), new System.Windows.Point(width - m, height - m));
+        dc.DrawLine(p2, new System.Windows.Point(width - m, height - m), new System.Windows.Point(width - m, height - m - L));
+
+        // 顶部细刻度线 + 扫描亮点
+        var tickPen = new System.Windows.Media.Pen(new SolidColorBrush(WithAlpha(c1, 0x44)), 1.0);
+        for (double x = m + 30; x < width - m - 30; x += 22)
+        {
+            double th = ((int)((x - m) / 22) % 4 == 0) ? 5.5 : 3.0;
+            dc.DrawLine(tickPen, new System.Windows.Point(x, m + 1), new System.Windows.Point(x, m + 1 + th));
+        }
+
+        // 底部 HUD 进度细条
+        double barW = width - m * 2 - 44;
+        double barX = m + 22;
+        double barY = height - m - 2;
+        dc.DrawLine(new System.Windows.Media.Pen(new SolidColorBrush(WithAlpha(c1, 0x33)), 1.6),
+            new System.Windows.Point(barX, barY), new System.Windows.Point(barX + barW, barY));
+        dc.DrawLine(new System.Windows.Media.Pen(new SolidColorBrush(c2), 2.4),
+            new System.Windows.Point(barX, barY), new System.Windows.Point(barX + barW * Math.Clamp(CurrentLineProgress, 0, 1), barY));
+    }
+
+    private void DrawMinimalProgress(DrawingContext dc, CodeTheme theme, bool rgbMode, double width, double height)
+    {
+        double hue = (DateTime.UtcNow.Ticks / 10_000_000.0 * 90.0) % 360.0;
+        var c1 = rgbMode ? HsvToColor(hue, 0.9, 1.0, 0xEE) : WithAlpha(theme.Accent1, 0xDD);
+        var c2 = rgbMode ? HsvToColor((hue + 140) % 360.0, 0.9, 1.0, 0xEE) : WithAlpha(theme.Accent3, 0xEE);
+
+        double barW = Math.Min(360, width * 0.45);
+        double x0 = (width - barW) * 0.5;
+        double y = height - 8;
+        dc.DrawRoundedRectangle(new SolidColorBrush(System.Windows.Media.Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF)), null, new Rect(x0, y, barW, 2.2), 1.1, 1.1);
+        double fillW = barW * Math.Clamp(CurrentLineProgress, 0, 1);
+        if (fillW > 1)
+        {
+            dc.DrawRoundedRectangle(new LinearGradientBrush(c1, c2, 0), null, new Rect(x0, y, fillW, 2.2), 1.1, 1.1);
+        }
+    }
+
+    private static void DrawArc(DrawingContext dc, double cx, double cy, double r, double progress, System.Windows.Media.Color color, double thickness)
+    {
+        double angle = Math.Clamp(progress, 0.001, 0.999) * 360.0;
+        double startRad = -Math.PI / 2.0;
+        double endRad = startRad + angle * Math.PI / 180.0;
+        var startPt = new System.Windows.Point(cx + r * Math.Cos(startRad), cy + r * Math.Sin(startRad));
+        var endPt = new System.Windows.Point(cx + r * Math.Cos(endRad), cy + r * Math.Sin(endRad));
+        bool isLarge = angle > 180.0;
+
+        var geom = new StreamGeometry();
+        using (var ctx = geom.Open())
+        {
+            ctx.BeginFigure(startPt, false, false);
+            ctx.ArcTo(endPt, new System.Windows.Size(r, r), 0, isLarge, SweepDirection.Clockwise, true, false);
+        }
+        var pen = new System.Windows.Media.Pen(new SolidColorBrush(color), thickness)
+        {
+            StartLineCap = PenLineCap.Round,
+            EndLineCap = PenLineCap.Round,
+        };
+        dc.DrawGeometry(null, pen, geom);
+    }
+
     private void DrawCodePair(
         DrawingContext dc,
         LyricsConfig cfg,
         CodeTheme theme,
+        string layout,
         double dpi,
         double width,
         double height,
@@ -249,12 +628,13 @@ public sealed class LyricsCanvas : FrameworkElement
     {
         if (opacity <= 0.01f) return;
 
-        double padX = Math.Max(16, cfg.PaddingX * 0.75);
-        double contentX = theme.IsCodeStyle ? (gutterWidth + padX) : padX;
-        double usableWidth = Math.Max(60, width - contentX - padX);
+        bool isCodeVisual = layout == UiLayouts.Card && theme.IsCodeStyle;
+        double padX = Math.Max(10, cfg.PaddingX * 0.55);
+        double contentX = gutterWidth + padX;
+        double usableWidth = Math.Max(60, width - padX * 2);
 
         string monoFont = "JetBrains Mono, Cascadia Mono, Consolas, Microsoft YaHei UI";
-        string primaryFont = theme.IsCodeStyle
+        string primaryFont = isCodeVisual
             ? (string.IsNullOrWhiteSpace(cfg.FontFamily) || cfg.FontFamily == "Microsoft YaHei UI"
                 ? monoFont
                 : $"{cfg.FontFamily}, JetBrains Mono, Consolas, Microsoft YaHei UI")
@@ -268,10 +648,10 @@ public sealed class LyricsCanvas : FrameworkElement
             sSize = Math.Max(sSize, (int)Math.Round(pSize * 0.66));
         }
 
-        int textAlign = theme.IsCodeStyle ? 0 : 2; // 代码风左对齐，非代码风居中
+        int textAlign = (isCodeVisual || layout == UiLayouts.Vinyl) ? 0 : 2;
 
-        // 主行提示符（仅代码风格）
-        string promptStr = theme.IsCodeStyle ? theme.Prompt : "";
+        // 主行提示符（仅代码卡片风格）
+        string promptStr = isCodeVisual ? theme.Prompt : "";
         double promptW = 0;
         FormattedText? ftPrompt = null;
         if (!string.IsNullOrEmpty(promptStr))
@@ -290,22 +670,40 @@ public sealed class LyricsCanvas : FrameworkElement
         // 副歌词（代码风加 "// " 斜体，非代码风纯净居中）
         bool hasSecondary = !string.IsNullOrWhiteSpace(secondaryText);
         string commentText = hasSecondary
-            ? (theme.IsCodeStyle ? $"// {secondaryText.Trim()}" : secondaryText.Trim())
+            ? (isCodeVisual ? $"// {secondaryText.Trim()}" : secondaryText.Trim())
             : "";
         var commentBrush = new SolidColorBrush(WithAlpha(theme.Comment, (byte)(210 * opacity)));
-        string secondaryFont = theme.IsCodeStyle ? monoFont : primaryFont;
-        int secondarySlope = theme.IsCodeStyle ? 2 : cfg.SlopeSecondary;
+        string secondaryFont = isCodeVisual ? monoFont : primaryFont;
+        int secondarySlope = isCodeVisual ? 2 : cfg.SlopeSecondary;
         var ftComment = hasSecondary
             ? BuildFormattedText(commentText, secondaryFont, sSize, 400, secondarySlope, cfg.UnderlineSecondary, cfg.StrikethroughSecondary, textAlign, usableWidth, dpi, commentBrush)
             : null;
 
+        // 3D 景深三行歌词：当开启 three_line_mode 且高度足够、有上一句时绘制退后虚化的上一句
+        bool drawThreeLine = cfg.ThreeLineMode && !string.IsNullOrWhiteSpace(_prevContextLine) && height >= 82;
+        FormattedText? ftPrev = null;
+        if (drawThreeLine)
+        {
+            int prevSize = Math.Max(10, (int)Math.Round(pSize * 0.56));
+            var prevBrush = new SolidColorBrush(WithAlpha(theme.DimText, (byte)(120 * opacity)));
+            ftPrev = BuildFormattedText(
+                _prevContextLine, primaryFont, prevSize, 400, 0, false, false, textAlign, usableWidth, dpi, prevBrush);
+        }
+
         double spacing = ftComment != null ? Math.Max(2, cfg.LineSpacing) : 0;
-        double totalH = ftMainMeasure.Height + (ftComment != null ? spacing + ftComment.Height : 0);
-        double topY = Math.Max(6, (height - totalH) / 2.0) + offsetY;
+        double prevGap = ftPrev != null ? 2 : 0;
+        double totalH = (ftPrev != null ? ftPrev.Height + prevGap : 0) + ftMainMeasure.Height + (ftComment != null ? spacing + ftComment.Height : 0);
+        double prevY = Math.Max(4, (height - totalH) / 2.0) + offsetY;
+        double topY = prevY + (ftPrev != null ? ftPrev.Height + prevGap : 0);
         double commentY = topY + ftMainMeasure.Height + spacing;
 
-        // 左侧行号 Gutter（仅代码风格）
-        if (theme.IsCodeStyle)
+        if (ftPrev != null)
+        {
+            dc.DrawText(ftPrev, new System.Windows.Point(contentX, prevY));
+        }
+
+        // 左侧行号 Gutter（仅代码卡片风格）
+        if (isCodeVisual)
         {
             var activeNumBrush = new SolidColorBrush(WithAlpha(theme.Accent1, (byte)(220 * opacity)));
             var ftLineNo1 = BuildFormattedText($"{lineNo:00}", monoFont, Math.Max(10, pSize - 8), 600, 0, false, false, 1, gutterWidth - 10, dpi, activeNumBrush);
@@ -321,13 +719,13 @@ public sealed class LyricsCanvas : FrameworkElement
             if (cfg.ShowBackground)
             {
                 var lineHighlightBrush = new SolidColorBrush(WithAlpha(theme.Accent1, (byte)(22 * opacity)));
-                dc.DrawRoundedRectangle(lineHighlightBrush, null, new Rect(gutterWidth + 4, topY - 2, width - gutterWidth - 12, ftMainMeasure.Height + 4), 4, 4);
+                dc.DrawRoundedRectangle(lineHighlightBrush, null, new Rect(gutterWidth + 4, topY - 2, width - 12, ftMainMeasure.Height + 4), 4, 4);
             }
         }
 
         // 计算实际文字起始 X（非代码风居中需要对齐实际行宽）
         double actualLineW = Math.Min(lyricWidth, ftMainMeasure.WidthIncludingTrailingWhitespace);
-        double textStartX = theme.IsCodeStyle
+        double textStartX = (isCodeVisual || layout == UiLayouts.Vinyl)
             ? (contentX + promptW)
             : (contentX + (lyricWidth - actualLineW) * 0.5);
 
@@ -337,7 +735,7 @@ public sealed class LyricsCanvas : FrameworkElement
         }
 
         var textOrigin = new System.Windows.Point(textStartX, topY);
-        var fullOrigin = new System.Windows.Point(theme.IsCodeStyle ? (contentX + promptW) : contentX, topY);
+        var fullOrigin = new System.Windows.Point((isCodeVisual || layout == UiLayouts.Vinyl) ? (contentX + promptW) : contentX, topY);
 
         bool hasActive = allowKaraoke &&
             cfg.KaraokeEffect > 0 &&
@@ -349,7 +747,7 @@ public sealed class LyricsCanvas : FrameworkElement
         if (!hasActive)
         {
             DrawTextWithGradient(dc, theme, primaryText, primaryFont, pSize, cfg, lyricWidth, dpi, fullOrigin, textAlign, opacity, isGlitchFrame);
-            if (forceCursorAtEnd && theme.IsCodeStyle)
+            if (forceCursorAtEnd && isCodeVisual)
             {
                 DrawCursor(dc, theme, textStartX + actualLineW + 2, topY, ftMainMeasure.Height, opacity, alwaysBright: true);
             }

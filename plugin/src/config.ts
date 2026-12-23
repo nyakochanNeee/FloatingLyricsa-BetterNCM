@@ -308,6 +308,9 @@ let lastPlaybackSentAt = 0;
 
 export function sendTimeline(payload: {
     song_id: number;
+    song_name?: string;
+    artists?: string;
+    cover_url?: string;
     has_translation: boolean;
     duration: number;
     lines: Array<{

@@ -41,17 +41,60 @@ public sealed class ConfigPayload
     public Dictionary<string, JsonElement>? Items { get; set; }
 }
 
+public sealed class QueueItemDto
+{
+    [JsonPropertyName("id")]
+    public long Id { get; set; }
+
+    [JsonPropertyName("name")]
+    public string Name { get; set; } = "";
+
+    [JsonPropertyName("artists")]
+    public string Artists { get; set; } = "";
+}
+
+public sealed class MediaCommand
+{
+    [JsonPropertyName("type")]
+    public string Type { get; set; } = "";
+
+    [JsonPropertyName("song_id")]
+    public long? SongId { get; set; }
+}
+
 public sealed class LocalServer : IDisposable
 {
     public const string DefaultPrefix = "http://127.0.0.1:47321/";
 
     private readonly HttpListener _listener = new();
     private readonly CancellationTokenSource _cts = new();
+    private readonly object _cmdLock = new();
+    private readonly Queue<MediaCommand> _commandQueue = new();
     private Task? _serverTask;
+
+    public void EnqueueCommand(MediaCommand cmd)
+    {
+        lock (_cmdLock)
+        {
+            if (_commandQueue.Count > 20) _commandQueue.Dequeue();
+            _commandQueue.Enqueue(cmd);
+        }
+    }
+
+    private List<MediaCommand> DrainCommands()
+    {
+        lock (_cmdLock)
+        {
+            var list = new List<MediaCommand>(_commandQueue);
+            _commandQueue.Clear();
+            return list;
+        }
+    }
 
     public event Action<LyricPayload>? LyricsReceived;
     public event Action<TimelinePayload>? TimelineReceived;
     public event Action<PlaybackPayload>? PlaybackReceived;
+    public event Action<List<QueueItemDto>>? QueueReceived;
     public event Action<Dictionary<string, string>>? ConfigReceived;
     public event Action<string>? WindowCommandReceived;
     public event Func<object>? StatusRequested;
@@ -145,6 +188,26 @@ public sealed class LocalServer : IDisposable
 
             string path = req.Url?.AbsolutePath.TrimEnd('/').ToLowerInvariant() ?? "";
 
+            if (path == "/api/queue" && req.HttpMethod.Equals("POST", StringComparison.OrdinalIgnoreCase))
+            {
+                string body = await ReadBodyAsync(req).ConfigureAwait(false);
+                var items = JsonSerializer.Deserialize<List<QueueItemDto>>(body);
+                if (items != null)
+                {
+                    Log($"QUEUE: count={items.Count}");
+                    QueueReceived?.Invoke(items);
+                }
+                await WriteJsonAsync(resp, 200, new { ok = true }).ConfigureAwait(false);
+                return;
+            }
+
+            if (path == "/api/commands" && req.HttpMethod.Equals("GET", StringComparison.OrdinalIgnoreCase))
+            {
+                var cmds = DrainCommands();
+                await WriteJsonAsync(resp, 200, new { ok = true, commands = cmds }).ConfigureAwait(false);
+                return;
+            }
+
             if (path == "/api/health" || path == "")
             {
                 var status = StatusRequested?.Invoke() ?? new { ok = true };
@@ -166,7 +229,7 @@ public sealed class LocalServer : IDisposable
                 var payload = JsonSerializer.Deserialize<TimelinePayload>(body);
                 if (payload != null)
                 {
-                    Log($"TIMELINE: song={payload.SongId} lines={payload.Lines?.Count ?? 0} hasTr={payload.HasTranslation}");
+                    Log($"TIMELINE: song={payload.SongId} name={payload.SongName} dur={payload.Duration:F1} cover={(string.IsNullOrEmpty(payload.CoverUrl) ? "NO" : "YES")} lines={payload.Lines?.Count ?? 0}");
                     TimelineReceived?.Invoke(payload);
                 }
                 await WriteJsonAsync(resp, 200, new { ok = true }).ConfigureAwait(false);

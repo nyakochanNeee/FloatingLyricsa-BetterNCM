@@ -1,7 +1,7 @@
 <Window x:Class="FloatingLyrics.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="FloatingLyrics"
+        Title="SHUD"
         WindowStyle="None"
         AllowsTransparency="True"
         Background="Transparent"
@@ -55,6 +55,14 @@
                                    FontWeight="SemiBold"
                                    Foreground="#5CE1E6"
                                    VerticalAlignment="Center"/>
+                        <TextBlock x:Name="HudText"
+                                   Text=""
+                                   Margin="10,0,0,0"
+                                   FontFamily="JetBrains Mono, Cascadia Mono, Consolas, monospace"
+                                   FontSize="9.5"
+                                   Foreground="#7A86A6"
+                                   VerticalAlignment="Center"
+                                   Visibility="Collapsed"/>
                     </StackPanel>
 
                     <!-- 悬停操作栏（锁定时自动隐藏） -->
@@ -65,7 +73,23 @@
                             Opacity="0"
                             Visibility="Collapsed">
                         <StackPanel Orientation="Horizontal">
-                            <Button x:Name="BtnTheme" Content="[theme]" ToolTip="切换代码主题"
+                            <Button x:Name="BtnPrev" Content="⏮" ToolTip="上一首"
+                                    Click="BtnPrev_Click" Margin="1,0" Padding="3,1"
+                                    FontSize="10.5" Foreground="#E6EDFF" Background="Transparent" BorderThickness="0" Cursor="Hand"/>
+                            <Button x:Name="BtnPlayPause" Content="⏯" ToolTip="播放 / 暂停"
+                                    Click="BtnPlayPause_Click" Margin="1,0" Padding="3,1"
+                                    FontSize="10.5" Foreground="#7CFFB2" Background="Transparent" BorderThickness="0" Cursor="Hand"/>
+                            <Button x:Name="BtnNext" Content="⏭" ToolTip="下一首"
+                                    Click="BtnNext_Click" Margin="1,0" Padding="3,1"
+                                    FontSize="10.5" Foreground="#E6EDFF" Background="Transparent" BorderThickness="0" Cursor="Hand"/>
+                            <Button x:Name="BtnQueue" Content="▾" ToolTip="下拉切歌（播放历史 / 列表）"
+                                    Click="BtnQueue_Click" Margin="1,0,4,0" Padding="3,1"
+                                    FontSize="11" Foreground="#FFD666" Background="Transparent" BorderThickness="0" Cursor="Hand"/>
+                            <Button x:Name="BtnUi" Content="[ui]" ToolTip="切换界面布局（卡片/黑胶唱片/灵动岛/赛博HUD/纯净漂浮）"
+                                    Click="BtnUi_Click" Margin="1,0" Padding="4,1"
+                                    FontFamily="Consolas, monospace" FontSize="10.5"
+                                    Foreground="#FFD666" Background="Transparent" BorderThickness="0" Cursor="Hand"/>
+                            <Button x:Name="BtnTheme" Content="[theme]" ToolTip="切换主题"
                                     Click="BtnTheme_Click" Margin="1,0" Padding="4,1"
                                     FontFamily="Consolas, monospace" FontSize="10.5"
                                     Foreground="#5CE1E6" Background="Transparent" BorderThickness="0" Cursor="Hand"/>
@@ -77,6 +101,26 @@
                                     Click="BtnKfx_Click" Margin="1,0" Padding="4,1"
                                     FontFamily="Consolas, monospace" FontSize="10.5"
                                     Foreground="#7CFFB2" Background="Transparent" BorderThickness="0" Cursor="Hand"/>
+                            <Button x:Name="BtnViz" Content="[viz]" ToolTip="开关律动频谱条"
+                                    Click="BtnViz_Click" Margin="1,0" Padding="4,1"
+                                    FontFamily="Consolas, monospace" FontSize="10.5"
+                                    Foreground="#9BA8C7" Background="Transparent" BorderThickness="0" Cursor="Hand"/>
+                            <Button x:Name="BtnRgb" Content="[rgb]" ToolTip="开关流光 RGB 边框与进度条"
+                                    Click="BtnRgb_Click" Margin="1,0" Padding="4,1"
+                                    FontFamily="Consolas, monospace" FontSize="10.5"
+                                    Foreground="#FF79C6" Background="Transparent" BorderThickness="0" Cursor="Hand"/>
+                            <Button x:Name="BtnSat" Content="[sat]" ToolTip="开关两侧漂浮卫星副窗（黑胶+波形仪表盘）"
+                                    Click="BtnSat_Click" Margin="1,0" Padding="4,1"
+                                    FontFamily="Consolas, monospace" FontSize="10.5"
+                                    Foreground="#5CE1E6" Background="Transparent" BorderThickness="0" Cursor="Hand"/>
+                            <Button x:Name="BtnTop" Content="[↑]" ToolTip="一键居中最上方"
+                                    Click="BtnSnapTop_Click" Margin="1,0" Padding="3,1"
+                                    FontFamily="Consolas, monospace" FontSize="10.5"
+                                    Foreground="#9BA8C7" Background="Transparent" BorderThickness="0" Cursor="Hand"/>
+                            <Button x:Name="BtnBottom" Content="[↓]" ToolTip="一键居中最下方"
+                                    Click="BtnSnapBottom_Click" Margin="1,0" Padding="3,1"
+                                    FontFamily="Consolas, monospace" FontSize="10.5"
+                                    Foreground="#9BA8C7" Background="Transparent" BorderThickness="0" Cursor="Hand"/>
                             <Button x:Name="BtnBg" Content="[bg]" ToolTip="显示/隐藏背景"
                                     Click="BtnBg_Click" Margin="1,0" Padding="4,1"
                                     FontFamily="Consolas, monospace" FontSize="10.5"
